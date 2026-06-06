@@ -11,6 +11,23 @@ mod templates;
 use crate::SlackFile;
 pub use templates::*;
 
+/// Deserialize `blocks` tolerantly: individual blocks Slack sends that this
+/// crate's typed model can't represent (e.g. overflow options with `url` and no
+/// `value`) are dropped instead of failing the whole message. Patched in the
+/// m5d215/slack-deputy fork — the daemon doesn't consume blocks, so being strict
+/// only costs us silently-dropped notification messages.
+fn deserialize_lenient_blocks<'de, D>(deserializer: D) -> Result<Option<Vec<SlackBlock>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let opt = Option::<Vec<serde_json::Value>>::deserialize(deserializer)?;
+    Ok(opt.map(|arr| {
+        arr.into_iter()
+            .filter_map(|v| serde_json::from_value::<SlackBlock>(v).ok())
+            .collect()
+    }))
+}
+
 #[skip_serializing_none]
 #[derive(Debug, PartialEq, Clone, Serialize, Deserialize, Builder)]
 pub struct SlackMessageOrigin {
@@ -32,6 +49,7 @@ pub struct SlackMessageMetadata {
 #[derive(Debug, PartialEq, Clone, Serialize, Deserialize, Builder)]
 pub struct SlackMessageContent {
     pub text: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_lenient_blocks")]
     pub blocks: Option<Vec<SlackBlock>>,
     pub attachments: Option<Vec<SlackMessageAttachment>>,
     pub upload: Option<bool>,
@@ -131,6 +149,7 @@ pub struct SlackMessageAttachment {
     pub fields: Option<Vec<SlackMessageAttachmentFieldObject>>,
     pub mrkdwn_in: Option<Vec<String>>,
     pub text: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_lenient_blocks")]
     pub blocks: Option<Vec<SlackBlock>>,
 }
 
